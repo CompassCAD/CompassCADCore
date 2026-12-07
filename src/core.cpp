@@ -23,6 +23,265 @@ bool valid_point(Point p) { return std::isfinite(p.x) && std::isfinite(p.y); }
 bool same_point(Point a, Point b) { return a.x == b.x && a.y == b.y; }
 double dist(Point a, Point b) { return std::hypot(a.x - b.x, a.y - b.y); }
 
+struct StrokeSegment {
+    Point a, b, normal;
+    double top, bottom;
+
+    // A capsule's slice is the interval between its two long sides and end disks.
+    std::pair<double, double> slice(double y, double radius) const {
+        double left = std::numeric_limits<double>::infinity();
+        double right = -left;
+        for (Point end : {a, b}) {
+            const double dy = std::abs(y - end.y);
+            if (dy <= radius) {
+                const double dx = std::sqrt((radius - dy) * (radius + dy));
+                left = std::min(left, end.x - dx);
+                right = std::max(right, end.x + dx);
+            }
+        }
+        for (double side : {-1.0, 1.0}) {
+            const double dy = y - a.y - side * normal.y;
+            if (b.y > a.y && dy >= 0 && dy <= b.y - a.y) {
+                const double x = a.x + side * normal.x + (b.x - a.x) * (dy / (b.y - a.y));
+                left = std::min(left, x);
+                right = std::max(right, x);
+            }
+        }
+        return {left, right};
+    }
+};
+
+// Union the round-capped segments before painting, so joins stay solid and
+// overlapping parts of a translucent stroke keep the same opacity.
+void round_stroke(Backend &backend, const std::vector<Line> &lines, Color color, float width,
+                  int viewport_width, int viewport_height) {
+    if (color.a <= 0 || !std::isfinite(width) || width <= 0)
+        return;
+    const double radius = width * 0.5;
+    std::vector<StrokeSegment> segments;
+    segments.reserve(lines.size());
+    for (auto [a, b] : lines) {
+        if (a.y > b.y)
+            std::swap(a, b);
+        if (!valid_point(a) || !valid_point(b) || b.y + radius <= 0 ||
+            a.y - radius >= viewport_height || std::max(a.x, b.x) + radius <= 0 ||
+            std::min(a.x, b.x) - radius >= viewport_width)
+            continue;
+        const double length = dist(a, b);
+        const Point normal = length > 0 ? Point{-(b.y - a.y) / length * radius,
+                                                 (b.x - a.x) / length * radius} : Point{};
+        segments.push_back({a, b, normal, a.y - radius, b.y + radius});
+    }
+    if (segments.empty())
+        return;
+    std::sort(segments.begin(), segments.end(),
+              [](const auto &a, const auto &b) { return a.top < b.top; });
+
+    struct Span {
+        int left, right, coverage;
+        bool operator==(const Span &other) const {
+            return left == other.left && right == other.right && coverage == other.coverage;
+        }
+    };
+    std::vector<Span> row, previous;
+    std::vector<const StrokeSegment *> active;
+    std::vector<std::pair<double, double>> intervals;
+    std::vector<std::pair<int, double>> edges;
+    auto next = segments.begin();
+    const int top = static_cast<int>(std::max(0.0, std::floor(next->top)));
+    const double bottom = std::max_element(segments.begin(), segments.end(),
+                         [](const auto &a, const auto &b) { return a.bottom < b.bottom; })->bottom;
+    const int end = static_cast<int>(std::min<double>(viewport_height, std::ceil(bottom)));
+    int first_row = top;
+    auto flush = [&](int y) {
+        for (const auto &span : previous) {
+            Color ink = color;
+            ink.a *= span.coverage / 255.0f;
+            const double mid = first_row + (y - first_row) * 0.5;
+            backend.draw_line({double(span.left), mid}, {double(span.right), mid}, ink,
+                              static_cast<float>(y - first_row));
+        }
+    };
+    for (int y = top; y < end; ++y) {
+        active.erase(std::remove_if(active.begin(), active.end(),
+                                   [&](const auto *s) { return s->bottom <= y; }), active.end());
+        while (next != segments.end() && next->top < y + 1.0)
+            active.push_back(&*next++);
+
+        edges.clear();
+        auto add_coverage = [&](int left, int right, double coverage) {
+            if (right > left && coverage > 0) {
+                edges.emplace_back(left, coverage);
+                edges.emplace_back(right, -coverage);
+            }
+        };
+        auto add_interval = [&](double left, double right) {
+            const int first = static_cast<int>(std::floor(left));
+            const int last = static_cast<int>(std::floor(right));
+            if (first == last) {
+                add_coverage(first, first + 1, right - left);
+            } else {
+                add_coverage(first, first + 1, first + 1 - left);
+                add_coverage(first + 1, last, 1.0);
+                if (right > last)
+                    add_coverage(last, last + 1, right - last);
+            }
+        };
+        constexpr int samples = 4;
+        for (int i = 0; i < samples; ++i) {
+            const double sample_y = y + (i + 0.5) / samples;
+            intervals.clear();
+            for (const auto *s : active) {
+                if (sample_y < s->top || sample_y > s->bottom)
+                    continue;
+                auto [left, right] = s->slice(sample_y, radius);
+                left = std::max(0.0, left);
+                right = std::min<double>(viewport_width, right);
+                if (left < right)
+                    intervals.emplace_back(left, right);
+            }
+            std::sort(intervals.begin(), intervals.end());
+            double left = 0, right = 0;
+            for (auto [start, stop] : intervals) {
+                if (start > right) {
+                    add_interval(left, right);
+                    left = start;
+                }
+                right = std::max(right, stop);
+            }
+            add_interval(left, right);
+        }
+
+        std::sort(edges.begin(), edges.end());
+        row.clear();
+        double coverage = 0;
+        int x = 0;
+        for (auto [edge, delta] : edges) {
+            const int alpha = static_cast<int>(std::lround(std::clamp(coverage / samples, 0.0, 1.0) * 255));
+            if (edge > x && alpha > 0) {
+                if (!row.empty() && row.back().right == x && row.back().coverage == alpha)
+                    row.back().right = edge;
+                else
+                    row.push_back({x, edge, alpha});
+            }
+            x = edge;
+            coverage += delta;
+        }
+        if (row != previous) {
+            flush(y);
+            row.swap(previous);
+            first_row = y;
+        }
+    }
+    flush(end);
+}
+
+void round_arc(Backend &backend, Point center, double radius, double start, double sweep,
+               Color color, float width, int viewport_width, int viewport_height) {
+    if (!std::isfinite(radius) || !std::isfinite(start) || !std::isfinite(sweep))
+        return;
+    // Increase resolution with screen radius to keep the chord error subpixel.
+    const int steps = static_cast<int>(std::clamp(std::ceil(sweep * std::sqrt(radius)), 8.0, 2048.0));
+    const auto point_at = [&](double angle) -> Point {
+        return {center.x + radius * std::cos(angle), center.y + radius * std::sin(angle)};
+    };
+    std::vector<Line> lines;
+    lines.reserve(steps);
+    Point previous = point_at(start);
+    for (int i = 1; i <= steps; ++i) {
+        const Point next = point_at(start + sweep * i / steps);
+        lines.push_back({previous, next});
+        previous = next;
+    }
+    round_stroke(backend, lines, color, width, viewport_width, viewport_height);
+}
+
+struct LineCapture final : Backend {
+    std::vector<Line> lines;
+    void begin_frame(int, int, Color) override {}
+    void draw_line(Point a, Point b, Color, float) override { lines.push_back({a, b}); }
+    void end_frame() override {}
+};
+
+// Rasterize the entire stroke as one band. A pixel belongs to at most one
+// span, including where the straight sides meet the quarter circles.
+void rounded_outline(Backend &backend, const Point (&corners)[4], double rounding,
+                     Color color, float width, int viewport_width, int viewport_height) {
+    const double length = dist(corners[0], corners[1]);
+    const double height = dist(corners[0], corners[3]);
+    if (length == 0 || height == 0) {
+        round_stroke(backend, {{corners[0], corners[2]}}, color, width, viewport_width, viewport_height);
+        return;
+    }
+    const Point axis{(corners[1].x - corners[0].x) / length,
+                     (corners[1].y - corners[0].y) / length};
+    const Point center{(corners[0].x + corners[2].x) / 2,
+                       (corners[0].y + corners[2].y) / 2};
+    const double radius = std::min({rounding, length / 2, height / 2});
+    const double half_stroke = width / 2;
+    const double extent_x = (length * std::abs(axis.x) + height * std::abs(axis.y)) / 2 + half_stroke + 1;
+    const double extent_y = (length * std::abs(axis.y) + height * std::abs(axis.x)) / 2 + half_stroke + 1;
+    auto clip = [](double value, int limit) {
+        return static_cast<int>(std::clamp(value, 0.0, static_cast<double>(limit)));
+    };
+    const int left = clip(std::floor(center.x - extent_x), viewport_width);
+    const int right = clip(std::ceil(center.x + extent_x), viewport_width);
+    const int top = clip(std::floor(center.y - extent_y), viewport_height);
+    const int bottom = clip(std::ceil(center.y + extent_y), viewport_height);
+    // On axis-aligned rectangles the long vertical sides share an identical
+    // span pattern. Submit that region as a single strip per side.
+    const bool aligned = axis.x == 0 || axis.y == 0;
+    const double middle = (axis.x == 0 ? length : height) / 2 - radius - half_stroke - 1;
+    const int middle_top = clip(std::ceil(center.y - middle), bottom);
+    const int middle_end = clip(std::floor(center.y + middle), bottom);
+    for (int y = top; y < bottom;) {
+        const int rows = aligned && y >= middle_top && y < middle_end ? middle_end - y : 1;
+        int start = left;
+        double previous = 0;
+        auto flush = [&](int end) {
+            if (previous > 0 && end > start) {
+                Color ink = color;
+                ink.a *= static_cast<float>(previous);
+                const double mid_y = y + rows * 0.5;
+                backend.draw_line({double(start), mid_y}, {double(end), mid_y}, ink,
+                                  static_cast<float>(rows));
+            }
+        };
+        for (int x = left; x < right;) {
+            const double dx = x + 0.5 - center.x, dy = y + 0.5 - center.y;
+            const double qx = std::abs(dx * axis.x + dy * axis.y) - (length / 2 - radius);
+            const double qy = std::abs(dy * axis.x - dx * axis.y) - (height / 2 - radius);
+            const double edge = std::hypot(std::max(qx, 0.0), std::max(qy, 0.0))
+                              + std::min(std::max(qx, qy), 0.0) - radius;
+            const double distance = std::abs(edge) - half_stroke;
+            const double coverage = std::clamp(0.5 - distance, 0.0, 1.0);
+            if (coverage != previous) {
+                flush(x);
+                start = x;
+                previous = coverage;
+            }
+            // Signed distance changes by at most one per pixel. Skip across
+            // uniform interiors and empty space without sampling every pixel.
+            x += std::max(1, clip(std::abs(distance) - 0.5, right - x));
+        }
+        flush(right);
+        y += rows;
+    }
+}
+
+void selection_grip(Backend &backend, Point c, Color outline, int width, int height) {
+    constexpr double r = 4;
+    const Point corners[4] = {{c.x-r,c.y-r},{c.x+r,c.y-r},{c.x+r,c.y+r},{c.x-r,c.y+r}};
+    backend.draw_line({c.x-r+0.5,c.y}, {c.x+r-0.5,c.y}, {1,1,1,1}, 7);
+    rounded_outline(backend, corners, 1.25, outline, 1.5f, width, height);
+}
+
+float stroke_width(double radius, double zoom) {
+    // Component radius stores the intended total thickness. Backends center
+    // strokes on the path, so the visible edge extends by half on each side.
+    return static_cast<float>(std::max(0.5, radius * zoom));
+}
+
 double segment_distance(Point p, Point a, Point b) {
     const double dx = b.x - a.x;
     const double dy = b.y - a.y;
@@ -2155,7 +2414,7 @@ void Engine::draw_origin(Backend &backend) const {
 void Engine::draw_rules(Backend &backend) const {
     if (!show_rules_ || !grid_pointer_ || !has_pointer_)
         return;
-    const Point s = world_to_screen(snapped_world(last_screen_));
+    const Point s = world_to_screen(snap_point(screen_to_world(last_screen_)));
     const Color c{0.8f, 0.8f, 0.8f, 0.25f};
     backend.draw_line({s.x, 0.0}, {s.x, static_cast<double>(height_)}, c, 1.0f);
     backend.draw_line({0.0, s.y}, {static_cast<double>(width_), s.y}, c, 1.0f);
@@ -2172,20 +2431,13 @@ void Engine::draw_point_geom(Backend &backend, Point p, Color color, double, dou
             for (auto &pt : corners)
                 pt = rotate_point(pt, sc, rotation);
         }
-        for (int i = 0; i < 4; ++i)
-            backend.draw_line(corners[i], corners[(i + 1) % 4], selected_color_, 2.0f);
+        rounded_outline(backend, corners, 1.25, selected_color_, 2.0f, width_, height_);
         return;
     }
     const Color col = with_opacity(color, opacity);
     const double r = std::max(1.5, 2.0 * camera_.zoom);
     const float w = static_cast<float>(std::max(1.0, 2.0 * camera_.zoom));
-    constexpr int kSteps = 12;
-    for (int i = 0; i < kSteps; ++i) {
-        const double a0 = 2.0 * kPi * i / kSteps;
-        const double a1 = 2.0 * kPi * (i + 1) / kSteps;
-        backend.draw_line({sc.x + r * std::cos(a0), sc.y + r * std::sin(a0)},
-                          {sc.x + r * std::cos(a1), sc.y + r * std::sin(a1)}, col, w);
-    }
+    round_arc(backend, sc, r, 0, 2 * kPi, col, w, width_, height_);
 }
 
 void Engine::draw_line_geom(Backend &backend, Point a, Point b, Color color, double radius,
@@ -2195,8 +2447,8 @@ void Engine::draw_line_geom(Backend &backend, Point a, Point b, Color color, dou
         a = rotate_point(a, origin, rotation);
         b = rotate_point(b, origin, rotation);
     }
-    backend.draw_line(world_to_screen(a), world_to_screen(b), with_opacity(color, opacity),
-                      static_cast<float>(std::max(0.5, radius * camera_.zoom)));
+    round_stroke(backend, {{world_to_screen(a), world_to_screen(b)}}, with_opacity(color, opacity),
+                 stroke_width(radius, camera_.zoom), width_, height_);
 }
 
 void Engine::draw_circle_geom(Backend &backend, Point center, Point edge, Color color, double radius,
@@ -2206,16 +2458,8 @@ void Engine::draw_circle_geom(Backend &backend, Point center, Point edge, Color 
     const double r = dist(center, edge);
     if (r <= 0.0)
         return;
-    const Color col = with_opacity(color, opacity);
-    const float w = static_cast<float>(std::max(0.5, radius * camera_.zoom));
-    const int segments = std::clamp(static_cast<int>(std::ceil(r * camera_.zoom * 0.35)), 24, 96);
-    Point prev = world_to_screen({center.x + r, center.y});
-    for (int i = 1; i <= segments; ++i) {
-        const double ang = 2.0 * kPi * i / segments;
-        const Point next = world_to_screen({center.x + r * std::cos(ang), center.y + r * std::sin(ang)});
-        backend.draw_line(prev, next, col, w);
-        prev = next;
-    }
+    round_arc(backend, world_to_screen(center), r * camera_.zoom, 0, 2 * kPi,
+              with_opacity(color, opacity), stroke_width(radius, camera_.zoom), width_, height_);
 }
 
 void Engine::draw_rect_geom(Backend &backend, Point a, Point b, Color color, double radius,
@@ -2227,9 +2471,10 @@ void Engine::draw_rect_geom(Backend &backend, Point a, Point b, Color color, dou
             pt = rotate_point(pt, origin, rotation);
     }
     const Color col = with_opacity(color, opacity);
-    const float w = static_cast<float>(std::max(0.5, radius * camera_.zoom));
-    for (int i = 0; i < 4; ++i)
-        backend.draw_line(world_to_screen(corners[i]), world_to_screen(corners[(i + 1) % 4]), col, w);
+    const float w = stroke_width(radius, camera_.zoom);
+    for (auto &pt : corners)
+        pt = world_to_screen(pt);
+    rounded_outline(backend, corners, 2.5, col, w, width_, height_);
 }
 
 void Engine::draw_arc_geom(Backend &backend, Point center, Point start_pt, Point end_pt, Color color,
@@ -2248,36 +2493,20 @@ void Engine::draw_arc_geom(Backend &backend, Point center, Point start_pt, Point
         sweep += 2.0 * kPi;
     if (sweep == 0.0)
         sweep = 2.0 * kPi;
-    const Color col = with_opacity(color, opacity);
-    const float w = static_cast<float>(std::max(0.5, radius * camera_.zoom));
-    const int segments = std::max(8, static_cast<int>(std::ceil(sweep / (kPi / 24.0))));
-    Point prev = world_to_screen({center.x + r * std::cos(a0), center.y + r * std::sin(a0)});
-    for (int i = 1; i <= segments; ++i) {
-        const double ang = a0 + sweep * i / segments;
-        const Point next = world_to_screen({center.x + r * std::cos(ang), center.y + r * std::sin(ang)});
-        backend.draw_line(prev, next, col, w);
-        prev = next;
-    }
+    round_arc(backend, world_to_screen(center), r * camera_.zoom, a0, sweep,
+              with_opacity(color, opacity), stroke_width(radius, camera_.zoom), width_, height_);
 }
 
 void Engine::draw_stroke_text_world(Backend &backend, const std::string &utf8, Point world_pos,
                                     double scale, Color color, float width, double rotation_deg,
                                     Point rotation_pivot) const {
-    struct CaptureBackend final : Backend {
-        std::vector<std::pair<Point, Point>> segs;
-        void begin_frame(int, int, Color) override {}
-        void draw_line(Point a, Point b, Color, float) override { segs.emplace_back(a, b); }
-        void end_frame() override {}
-    } capture;
-
+    LineCapture capture;
     active_font().draw_text(capture, utf8, world_pos, scale, color, width);
-    for (auto [a, b] : capture.segs) {
-        if (rotation_deg != 0.0) {
-            a = rotate_point(a, rotation_pivot, rotation_deg);
-            b = rotate_point(b, rotation_pivot, rotation_deg);
-        }
-        backend.draw_line(world_to_screen(a), world_to_screen(b), color, width);
+    for (auto &[a, b] : capture.lines) {
+        a = world_to_screen(rotate_point(a, rotation_pivot, rotation_deg));
+        b = world_to_screen(rotate_point(b, rotation_pivot, rotation_deg));
     }
+    round_stroke(backend, capture.lines, color, width, width_, height_);
 }
 
 void Engine::draw_measure_geom(Backend &backend, Point a, Point b, Color color, double radius,
@@ -2286,7 +2515,7 @@ void Engine::draw_measure_geom(Backend &backend, Point a, Point b, Color color, 
     if (length <= 0.0)
         return;
     const Color col = with_opacity(color, opacity);
-    const float w = static_cast<float>(std::max(0.5, radius * camera_.zoom));
+    const float w = stroke_width(radius, camera_.zoom);
     const Point mid{(a.x + b.x) * 0.5, (a.y + b.y) * 0.5};
     const double angle_rad = std::atan2(b.y - a.y, b.x - a.x) + rotation * kPi / 180.0;
     const double cos_a = std::cos(angle_rad);
@@ -2295,28 +2524,47 @@ void Engine::draw_measure_geom(Backend &backend, Point a, Point b, Color color, 
         return {mid.x + lx * cos_a - ly * sin_a, mid.y + lx * sin_a + ly * cos_a};
     };
 
-    const double half = length * 0.5;
-    const Point p0 = local_to_world(-half, 0.0);
-    const Point p1 = local_to_world(half, 0.0);
-    backend.draw_line(world_to_screen(p0), world_to_screen(p1), col, w);
-
-    const double tip = std::min(8.0 / camera_.zoom, length * 0.2);
-    for (double side : {-1.0, 1.0}) {
-        backend.draw_line(world_to_screen(p0),
-                          world_to_screen(local_to_world(-half + tip, side * tip * 0.35)), col, w);
-        backend.draw_line(world_to_screen(p1),
-                          world_to_screen(local_to_world(half - tip, side * tip * 0.35)), col, w);
-    }
-
     const std::string label =
         format_measurement(length, unit_conversion_factor_, measurement_precision_, unit_measure_);
-    const double scale = std::max(0.5, 1.1 / camera_.zoom);
-    double text_w = 0.0;
-    for (unsigned char ch : label)
-        text_w += active_font().advance(ch) * scale;
-    const Point text_pos = local_to_world(-text_w * 0.5, -4.0 / camera_.zoom);
-    draw_stroke_text_world(backend, label, text_pos, scale, col, w, angle_rad * 180.0 / kPi,
-                           text_pos);
+    // Match CompassCAD's world-space dimension layout using the actual glyph bounds.
+    constexpr double scale = 2.0;
+    LineCapture capture;
+    active_font().draw_text(capture, label, {}, scale, col, w);
+    Bounds text{0, 0, scale, 0};
+    for (const auto &[start, end] : capture.lines) {
+        text.min_x = std::min({text.min_x, start.x, end.x});
+        text.min_y = std::min({text.min_y, start.y, end.y});
+        text.max_x = std::max({text.max_x, start.x, end.x});
+        text.max_y = std::max({text.max_y, start.y, end.y});
+    }
+    const double half = length * 0.5;
+    const double gap = (text.max_x - text.min_x + 20.0) * 0.5;
+    const double arrow = std::min(25.0, length * 0.25);
+    const bool short_dimension = half < gap + arrow;
+    const double text_x = -(text.min_x + text.max_x) * 0.5;
+    const double text_y = short_dimension ? -text.max_y - 15.0 : -(text.min_y + text.max_y) * 0.5;
+    for (auto &[start, end] : capture.lines) {
+        start = local_to_world(start.x + text_x, start.y + text_y);
+        end = local_to_world(end.x + text_x, end.y + text_y);
+    }
+    auto add_line = [&](double x1, double y1, double x2, double y2) {
+        capture.lines.push_back({local_to_world(x1, y1), local_to_world(x2, y2)});
+    };
+    if (short_dimension) {
+        add_line(-half, 0, half, 0);
+    } else {
+        add_line(-half, 0, -gap, 0);
+        add_line(gap, 0, half, 0);
+    }
+    for (double side : {-1.0, 1.0}) {
+        add_line(-half, 0, -half + arrow, side * arrow / 5);
+        add_line(half, 0, half - arrow, side * arrow / 5);
+    }
+    for (auto &[start, end] : capture.lines) {
+        start = world_to_screen(start);
+        end = world_to_screen(end);
+    }
+    round_stroke(backend, capture.lines, col, w, width_, height_);
 }
 
 void Engine::draw_label_geom(Backend &backend, Point pos, const std::string &text, Color color,
@@ -2355,11 +2603,16 @@ void Engine::draw_polygon_geom(Backend &backend, const std::vector<Point> &pts, 
             p = rotate_point(p, center, rotation);
     }
     const Color col = with_opacity(enable_stroke ? stroke : fill, opacity);
-    const float w = static_cast<float>(std::max(0.5, radius * camera_.zoom));
-    for (std::size_t i = 0; i < draw_pts.size(); ++i) {
-        backend.draw_line(world_to_screen(draw_pts[i]),
-                          world_to_screen(draw_pts[(i + 1) % draw_pts.size()]), col, w);
+    const float w = stroke_width(radius, camera_.zoom);
+    std::vector<Line> edges;
+    edges.reserve(draw_pts.size());
+    Point previous = world_to_screen(draw_pts.back());
+    for (Point point : draw_pts) {
+        const Point next = world_to_screen(point);
+        edges.push_back({previous, next});
+        previous = next;
     }
+    round_stroke(backend, edges, col, w, width_, height_);
 }
 
 void Engine::draw_shape_geom(Backend &backend, const Component &shape, double rotation) const {
@@ -2503,17 +2756,10 @@ void Engine::draw_selection_tools(Backend &backend) const {
         const Point tl = world_to_screen({box_bounds->min_x, box_bounds->min_y});
         const Point br = world_to_screen({box_bounds->max_x, box_bounds->max_y});
         const Point corners[4] = {tl, {br.x, tl.y}, br, {tl.x, br.y}};
-        for (int i = 0; i < 4; ++i)
-            backend.draw_line(corners[i], corners[(i + 1) % 4], selected_color_, 2.0f);
-        if (!is_box) {
-            for (const auto &c : corners) {
-                const double r = 4.0;
-                const Point h[4] = {{c.x - r, c.y - r}, {c.x + r, c.y - r}, {c.x + r, c.y + r},
-                                    {c.x - r, c.y + r}};
-                for (int i = 0; i < 4; ++i)
-                    backend.draw_line(h[i], h[(i + 1) % 4], {1.0f, 1.0f, 1.0f, 1.0f}, 1.5f);
-            }
-        }
+        rounded_outline(backend, corners, 2.5, selected_color_, 2.0f, width_, height_);
+        if (!is_box)
+            for (Point corner : corners)
+                selection_grip(backend, corner, selected_color_, width_, height_);
     }
 
     if (selected_indices_.size() == 1 && selected_indices_[0] < logic_.components.size()) {
@@ -2530,11 +2776,7 @@ void Engine::draw_selection_tools(Backend &backend) const {
                 backend.draw_line({sc.x - 7.0, sc.y}, {sc.x + 7.0, sc.y}, selected_color_, 1.5f);
                 backend.draw_line({sc.x, sc.y - 7.0}, {sc.x, sc.y + 7.0}, selected_color_, 1.5f);
             } else {
-                const double r = 3.5;
-                const Point sq[4] = {{sc.x - r, sc.y - r}, {sc.x + r, sc.y - r},
-                                     {sc.x + r, sc.y + r}, {sc.x - r, sc.y + r}};
-                for (int i = 0; i < 4; ++i)
-                    backend.draw_line(sq[i], sq[(i + 1) % 4], {1.0f, 1.0f, 1.0f, 1.0f}, 1.5f);
+                selection_grip(backend, sc, selected_color_, width_, height_);
             }
         }
     }

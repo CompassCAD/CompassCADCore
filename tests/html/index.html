@@ -10,17 +10,19 @@
   <canvas id="surface" aria-label="Drawing canvas"></canvas>
   <header class="hud" aria-live="polite">
     <div class="brand"><span class="brand-mark">✳</span> COMPASS <span class="brand-sub">/ DRAWING ENVIRONMENT</span></div>
-    <div class="diagnostics"><span>ENGINE <b>ONLINE</b></span><span>RENDERER <b id="backend">—</b></span><span>DOCUMENT <b>UNTITLED</b></span><span>OBJECTS <b id="objects">000</b></span></div>
+    <div class="diagnostics"><span>ENGINE <b>ONLINE</b></span><span>RENDERER <b id="backend">—</b></span><span>DOCUMENT <b id="document-name">UNTITLED</b></span><span>OBJECTS <b id="objects">000</b></span></div>
   </header>
   <nav class="tools" aria-label="Drawing tools">
-    <div class="tools-label">TOOLS <span>01—08</span></div>
+    <div class="tools-label">TOOLS</div>
     <button data-tool="select" title="Select (V)" aria-label="Select" aria-pressed="false"><span class="tool-icon">↖</span><span class="tool-name">Select</span><kbd>V</kbd></button>
     <button data-tool="line" title="Line (L)" aria-label="Line" aria-pressed="true"><span class="tool-icon">╱</span><span class="tool-name">Line</span><kbd>L</kbd></button>
     <button data-tool="rectangle" title="Rectangle (R)" aria-label="Rectangle" aria-pressed="false"><span class="tool-icon">□</span><span class="tool-name">Rectangle</span><kbd>R</kbd></button>
     <button data-tool="circle" title="Circle (C)" aria-label="Circle" aria-pressed="false"><span class="tool-icon">○</span><span class="tool-name">Circle</span><kbd>C</kbd></button>
     <button data-tool="arc" title="Arc (A)" aria-label="Arc" aria-pressed="false"><span class="tool-icon">⌒</span><span class="tool-name">Arc</span><kbd>A</kbd></button>
     <button data-tool="point" title="Point (P)" aria-label="Point" aria-pressed="false"><span class="tool-icon">⊙</span><span class="tool-name">Point</span><kbd>P</kbd></button>
-    <button data-tool="polyline" title="Polyline" aria-label="Polyline" aria-pressed="false"><span class="tool-icon">⌁</span><span class="tool-name">Polyline</span><kbd>PL</kbd></button>
+    <button data-tool="polygon" title="Polygon (F)" aria-label="Polygon" aria-pressed="false"><span class="tool-icon">⌁</span><span class="tool-name">Polygon</span><kbd>F</kbd></button>
+    <button data-tool="dimension" aria-label="Measure"><span class="tool-icon">↔</span><span class="tool-name">Measure</span><kbd>D</kbd></button>
+    <button data-tool="text" aria-label="Label"><span class="tool-icon">T</span><span class="tool-name">Label</span><kbd>T</kbd></button>
     <button data-tool="pan" title="Pan" aria-label="Pan" aria-pressed="false"><span class="tool-icon">✥</span><span class="tool-name">Pan</span><kbd>H</kbd></button>
     <div class="tool-divider"></div>
     <button id="snap" aria-pressed="false" title="Toggle grid snap (G)"><span class="tool-icon">⌗</span><span class="tool-name">Snap</span><kbd>G</kbd></button>
@@ -29,9 +31,13 @@
     <button id="delete" title="Delete selected (Delete)"><span class="tool-icon">×</span><span class="tool-name">Delete</span><kbd>DEL</kbd></button>
   </nav>
   <aside class="layers" aria-label="Layers"><div class="layers-title">LAYERS <button id="add-layer" title="Add layer" aria-label="Add layer">+</button></div><div id="layer-list"></div></aside>
-  <div class="crosshair-label" aria-hidden="true">+</div>
+  <section class="files" aria-label="Drawing file">
+    <button id="new">New</button><button id="open">Open</button><button id="save">Save</button>
+    <input id="file" type="file" accept=".ccad,.json" hidden>
+    <label id="label-control" hidden>Label <input id="label-text" value="Label"></label>
+  </section>
   <div class="hint" id="hint">LINE <span>·</span> DRAG OR PICK TWO POINTS</div>
-  <footer class="status"><div><span class="status-dot"></span> READY <i></i> <span id="tool-status">LINE</span> <i></i> <span id="snap-status">SNAP OFF</span></div><div class="status-right"><span id="coords">X 0.00&nbsp;&nbsp; Y 0.00</span><i></i><span>GRID 24 PX</span><i></i><a href="?backend=gl2">GL2</a> <a href="?backend=2d">2D</a></div></footer>
+  <footer class="status"><div><span class="status-dot"></span> READY <i></i> <span id="tool-status">LINE</span> <i></i> <span id="snap-status">SNAP OFF</span></div><div class="status-right"><span id="coords">X 0.00&nbsp;&nbsp; Y 0.00</span><i></i><span id="zoom"></span><i></i><a href="?backend=gl2">GL2</a> <a href="?backend=2d">2D</a></div></footer>
 </main>
 <script src="../../build-web/ccore-wasm.js"></script>
 <script type="module" src="./main.js"></script>

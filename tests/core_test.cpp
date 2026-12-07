@@ -14,19 +14,42 @@ struct Recorder : CCADCore::Backend {
     int begins = 0, ends = 0, width = 0, height = 0;
     CCADCore::Color last_bg{};
     std::vector<CCADCore::Line> drawn;
+    std::vector<float> widths;
     void begin_frame(int w, int h, CCADCore::Color c) override {
         ++begins;
         width = w;
         height = h;
         last_bg = c;
     }
-    void draw_line(CCADCore::Point a, CCADCore::Point b, CCADCore::Color, float) override {
+    void draw_line(CCADCore::Point a, CCADCore::Point b, CCADCore::Color, float width) override {
         drawn.push_back({a, b});
+        widths.push_back(width);
     }
     void end_frame() override { ++ends; }
 };
 
 bool approx(double a, double b, double eps = 1e-6) { return std::abs(a - b) <= eps; }
+
+struct SpanRecorder : CCADCore::Backend {
+    int width = 0;
+    std::vector<float> alpha;
+    void begin_frame(int w, int h, CCADCore::Color) override {
+        width = w;
+        alpha.assign(w * h, 0);
+    }
+    void draw_line(CCADCore::Point a, CCADCore::Point b, CCADCore::Color color, float width) override {
+        assert(a.y == b.y);
+        for (int y = a.y - width * 0.5; y < a.y + width * 0.5; ++y) {
+            for (int x = a.x; x < b.x; ++x) {
+                auto &pixel = alpha.at(y * this->width + x);
+                assert(pixel == 0);
+                pixel = color.a;
+            }
+        }
+    }
+    void end_frame() override {}
+    float at(int x, int y) const { return alpha.at(y * width + x); }
+};
 
 void c_overlay(CCADCore_engine *, CCADCore_event, const CCADCore_event_data *d, void *user) {
     ++*static_cast<int *>(user);
@@ -35,6 +58,125 @@ void c_overlay(CCADCore_engine *, CCADCore_event, const CCADCore_event_data *d, 
 } // namespace
 
 int main() {
+    {
+        CCADCore::Engine engine;
+        engine.startup();
+        engine.resize(200, 120);
+        engine.set_show_grid(false);
+        engine.set_show_rules(false);
+        assert(engine.add_component(CCADCore::Component::make_line(-12, 0, 12, 0, 6)));
+        SpanRecorder frame;
+        engine.render(frame, 200, 120);
+        for (int y = 57; y < 63; ++y)
+            assert(frame.at(100, y) == 1);
+        assert(frame.at(100, 56) == 0 && frame.at(100, 63) == 0);
+
+        engine.set_camera({0, 0, 5});
+        engine.render(frame, 200, 120);
+        // A 30 px stroke extends 15 px either side of the centerline and ends.
+        assert(frame.at(100, 44) == 0 && frame.at(100, 45) == 1);
+        assert(frame.at(100, 74) == 1 && frame.at(100, 75) == 0);
+        assert(frame.at(26, 59) == 1 && frame.at(173, 59) == 1);
+        assert(frame.at(26, 45) == 0 && frame.at(173, 45) == 0);
+    }
+    {
+        CCADCore::Engine engine;
+        engine.startup();
+        engine.set_show_grid(false);
+        engine.set_show_rules(false);
+        SpanRecorder frame;
+        auto quad = CCADCore::Component::make_polygon({{-30, -20}, {20, -20}, {35, 20}, {-10, 20}},
+                                                     {}, {}, 50);
+        quad.radius = 10;
+        assert(engine.add_component(quad));
+        engine.render(frame, 200, 120);
+        // An irregular four-sided polygon keeps its vertices and rounds the joins once.
+        assert(frame.at(70, 40) == 0.5f && frame.at(135, 80) == 0.5f);
+        assert(frame.at(67, 37) > 0 && frame.at(65, 35) == 0);
+        assert(frame.at(100, 60) == 0 && frame.at(119, 80) == 0.5f);
+
+        engine.new_document();
+        auto arc = CCADCore::Component::make_arc(0, 0, 30, 0, 0, 30, 12);
+        arc.opacity = 50;
+        assert(engine.add_component(arc));
+        engine.render(frame, 200, 120);
+        assert(frame.at(130, 55) == 0.5f && frame.at(121, 81) == 0.5f);
+        assert(frame.at(135, 55) == 0 && frame.at(100, 60) == 0);
+
+        engine.new_document();
+        auto label = CCADCore::Component::make_label(0, 0, "L", 20, 50);
+        label.radius = 16;
+        assert(engine.add_component(label));
+        engine.render(frame, 200, 120);
+        // Label strokes use half the component width and meet at a round join.
+        assert(frame.at(91, 50) == 0.5f && frame.at(98, 50) == 0.5f);
+        assert(frame.at(90, 50) == 0 && frame.at(99, 50) == 0);
+        assert(frame.at(92, 62) > 0 && frame.at(91, 63) == 0);
+    }
+    {
+        CCADCore::Engine engine;
+        engine.startup();
+        engine.set_show_grid(false);
+        engine.set_show_rules(false);
+        SpanRecorder frame;
+        assert(engine.add_component(CCADCore::Component::make_measure(-85, 0, 85, 0)));
+        engine.render(frame, 240, 120);
+        // The dimension line has a gap at the label, and its arrows have round caps.
+        assert(frame.at(47, 59) == 1 && frame.at(192, 60) == 1);
+        assert(frame.at(35, 59) == 1 && frame.at(204, 60) == 1);
+        assert(frame.at(77, 59) == 0 && frame.at(162, 60) == 0);
+
+        engine.new_document();
+        assert(engine.add_component(CCADCore::Component::make_measure(-20, 0, 20, 0)));
+        engine.render(frame, 240, 120);
+        assert(frame.at(120, 59) == 1);
+        bool text_above = false;
+        for (int y = 20; y < 46; ++y)
+            for (int x = 90; x < 150; ++x)
+                text_above |= frame.at(x, y) > 0;
+        assert(text_above);
+        for (int x = 100; x < 140; ++x)
+            assert(frame.at(x, 51) == 0);
+    }
+    {
+        CCADCore::Engine engine;
+        engine.startup();
+        engine.resize(200, 120);
+        engine.set_show_grid(false);
+        engine.set_snap(true, 10);
+        engine.pointer_move(123, 78);
+        Recorder frame;
+        engine.render(frame, 200, 120);
+        assert(frame.drawn.size() == 2);
+        assert(approx(frame.drawn[0].start.x, 120) && approx(frame.drawn[0].end.y, 120));
+        assert(approx(frame.drawn[1].start.y, 80) && approx(frame.drawn[1].end.x, 200));
+        engine.set_show_rules(false);
+        frame.drawn.clear();
+        engine.render(frame, 200, 120);
+        assert(frame.drawn.empty());
+
+        assert(engine.add_component(CCADCore::Component::make_rectangle(-20, -10, 20, 10)));
+        engine.render(frame, 200, 120);
+        assert(!frame.drawn.empty());
+        // An enlarged opaque stroke used to leave radial gaps between quads.
+        engine.set_camera({0, 0, 5});
+        engine.resize(400, 240);
+        Recorder enlarged;
+        engine.render(enlarged, 400, 240);
+        auto painted = [&](int x, int y) {
+            int hits = 0;
+            for (const auto &span : enlarged.drawn)
+                if (span.start.y == y + 0.5 && span.start.x <= x && x < span.end.x)
+                    ++hits;
+            return hits;
+        };
+        // Upper-right centerline corner is (300, 70).
+        for (int y = 68; y < 73; ++y)
+            for (int x = 297; x < 301; ++x)
+                assert(painted(x, y) == 1);
+        assert(painted(310, 60) == 0);
+
+    }
     // 1. Event dispatch & safe unsubscription during callback.
     {
         CCADCore::Engine dispatch;
@@ -84,10 +226,16 @@ int main() {
         Recorder overlay;
         events.render(overlay, 10, 10);
         // World (2,2) -> screen (7,7) with centered 10x10 viewport.
-        assert(overlay.drawn.size() == 3);
-        assert(approx(overlay.drawn[0].start.y, 0.0));
-        assert(approx(overlay.drawn[1].start.x, 7.0) && approx(overlay.drawn[1].start.y, 7.0));
-        assert(approx(overlay.drawn[2].start.y, 1.0));
+        assert(overlay.drawn.size() > 2);
+        assert(approx(overlay.drawn.front().start.y, 0.0));
+        assert(approx(overlay.drawn.back().start.y, 1.0));
+        bool covers_center = false;
+        for (std::size_t i = 1; i + 1 < overlay.drawn.size(); ++i) {
+            const auto &span = overlay.drawn[i];
+            covers_center |= span.start.x <= 7.5 && 7.5 < span.end.x &&
+                             std::abs(span.start.y - 7.5) < overlay.widths[i] * 0.5;
+        }
+        assert(covers_center);
         assert(order[3] == 3 && order[4] == 4);
 
         CCADCore::GraphicsRenderer renderer(320, 240);
@@ -144,7 +292,7 @@ int main() {
         e.set_show_grid(false);
         e.set_show_rules(false);
         e.render(preview, 800, 600);
-        assert(preview.drawn.size() == 1 && e.lines().empty());
+        assert(!preview.drawn.empty() && e.lines().empty());
 
         e.pointer_down(430, 300); // commits (0,0)-(30,0) and chains from (30,0)
         e.pointer_up(430, 300);

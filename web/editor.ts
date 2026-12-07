@@ -1,14 +1,14 @@
 import { Canvas2DBackend, WebGL2Backend, type Color, type Line, type SurfaceBackend } from './backends.js';
 import './index.js';
 
-export type EditorTool = 'select' | 'point' | 'line' | 'rectangle' | 'circle' | 'arc' | 'polyline' | 'pan';
-export type ShapeKind = 'point' | 'line' | 'rectangle' | 'circle' | 'arc' | 'polyline';
+export type EditorTool = 'select' | 'point' | 'line' | 'rectangle' | 'circle' | 'arc' | 'polyline' | 'pan' | 'dimension' | 'text' | 'polygon';
+export type ShapeKind = 'point' | 'line' | 'rectangle' | 'circle' | 'arc' | 'polyline' | 'polygon' | 'dimension' | 'text';
 export type EditorKey = 'escape' | 'delete' | 'undo' | 'redo' | 'enter';
 export type Point = { x: number; y: number };
 export type Shape = { kind: ShapeKind; points: Point[]; layer: number };
 export type Layer = { visible: boolean; locked: boolean };
-const tools: EditorTool[] = ['select', 'point', 'line', 'rectangle', 'circle', 'arc', 'polyline', 'pan'];
-const kinds: ShapeKind[] = ['point', 'line', 'rectangle', 'circle', 'arc', 'polyline'];
+const tools: EditorTool[] = ['select', 'point', 'line', 'rectangle', 'circle', 'arc', 'polyline', 'pan', 'dimension', 'text', 'polygon'];
+const kinds: ShapeKind[] = ['point', 'line', 'rectangle', 'circle', 'arc', 'polyline', 'polygon', 'dimension', 'text'];
 const keys: EditorKey[] = ['escape', 'delete', 'undo', 'redo', 'enter'];
 interface EditorModule {
   HEAPU8: Uint8Array; HEAPF32: Float32Array; HEAPF64: Float64Array;
@@ -18,6 +18,8 @@ interface EditorModule {
   _web_editor_input_pointer(p: number, phase: number, x: number, y: number, button: number): number;
   _web_editor_input_key(p: number, key: number, length: number, command: number, shift: number): number;
   _web_editor_input_scroll(p: number, x: number, y: number, delta: number): void;
+  _web_editor_text(p: number, data: number, size: number): void;
+  _web_editor_layer_name(p: number, i: number): void;
   _web_editor_get_tool(p: number): number; _web_editor_get_active_layer(p: number): number;
   _web_editor_get_snap(p: number): number; _web_editor_get_snap_spacing(p: number): number;
   _web_editor_tool(p: number, tool: number): void; _web_editor_down(p: number, x: number, y: number): void;
@@ -79,6 +81,23 @@ export class Editor {
     try { this.native.HEAPU8.set(bytes,ptr); return !!this.native._web_editor_input_key(this.handle,ptr,bytes.length,+command,+shift); } finally { this.native._free(ptr); }
   }
   inputScroll(x: number,y: number,delta: number): void { this.live(); this.native._web_editor_input_scroll(this.handle,x,y,delta); }
+  setText(text: string): void {
+    this.live();
+    const bytes = new TextEncoder().encode(text);
+    const ptr = this.native._malloc(Math.max(bytes.length, 1));
+    if (!ptr) throw new Error('WebAssembly allocation failed');
+    try {
+      this.native.HEAPU8.set(bytes, ptr);
+      this.native._web_editor_text(this.handle, ptr, bytes.length);
+    } finally { this.native._free(ptr); }
+  }
+  layerName(index: number): string {
+    this.live();
+    if (!Number.isInteger(index) || index < 0 || index >= this.native._web_editor_layer_count(this.handle))
+      throw new RangeError('Unknown layer');
+    this.native._web_editor_layer_name(this.handle, index);
+    return this.transfer();
+  }
   setTool(tool: EditorTool): void { this.live(); const n=tools.indexOf(tool); if (n<0) throw new Error('Invalid tool'); this.native._web_editor_tool(this.handle,n); }
   pointerDown(x: number,y: number): void { this.live(); this.native._web_editor_down(this.handle,x,y); }
   pointerMove(x: number,y: number): void { this.live(); this.native._web_editor_move(this.handle,x,y); }

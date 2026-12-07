@@ -211,7 +211,10 @@ bool Editor::delete_selected() { return engine_.delete_selection(); }
 bool Editor::move_selected(double dx, double dy) { return engine_.move_selection(dx, dy); }
 bool Editor::undo() { return engine_.undo(); }
 bool Editor::redo() { return engine_.redo(); }
-void Editor::new_document() { engine_.new_document(); }
+void Editor::new_document() {
+    engine_.new_document();
+    tool_ = Tool::Select;
+}
 
 void Editor::sync_caches() const {
     const auto &logic = engine_.logic();

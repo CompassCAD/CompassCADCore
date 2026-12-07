@@ -37,3 +37,12 @@ kbd { font:9px inherit; color:#54705c; font-size:9px; }
 .layer-row button[data-current=true] { color:#b8f1c2; }
 .layer-name { flex:1; text-align:left; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
 @media(max-width:600px) { .layers { right:10px; top:105px; width:120px; } }
+
+#surface { background: #1d1d1d; }
+.tools { max-height:calc(100% - 176px); overflow:auto; }
+.files { position:absolute; top:28px; right:32px; display:flex; gap:5px; align-items:center; }
+.files button,.files input { font:inherit; color:#b7cfbe; background:#18221b; border:1px solid #36493b; padding:6px; }
+.files input { width:9em; }
+.diagnostics b { color:#94ea9c; }
+@media(max-width:600px) { .files { top:auto;bottom:45px;right:12px; } .hint {bottom:84px;} }
+.layer-row [aria-pressed=true] { color:#bcf7c4; background:#2b4031; }

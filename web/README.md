@@ -53,3 +53,19 @@ Load the generated `ccore-wasm.js` as a classic script before application startu
 - **Plain JavaScript:** see `tests/html/main.js`; if the canvas is removed dynamically, unregister the event handlers and call `renderer.dispose()` first.
 
 For copyable deployment steps and complete framework components, see [INTEGRATION.md](INTEGRATION.md).
+
+## Embed the component editor
+
+Import `Editor` from `dist/editor.js` for the same component and layer tools as the native demos. After loading `ccore-wasm.js`, construct it with the canvas framebuffer size, context and backend name:
+
+```js
+const editor = new Editor(canvas.width, canvas.height, canvas.getContext('2d'), '2d');
+editor.setTool('rectangle');
+editor.inputPointer('down', 60, 80);
+editor.inputPointer('up', 60, 80);
+editor.inputPointer('down', 180, 140);
+editor.inputPointer('up', 180, 140);
+editor.render();
+```
+
+The host requests a render after input or resize. Use `setText('Section A')` before placing a text label. Read layer names with `layerName(index)`, and use `save()` and `load(source)` to exchange drawings with other hosts. Call `dispose()` when the surface is removed. The [HTML host](../tests/html/main.js) shows pointer capture, keyboard shortcuts, device-pixel scaling and file handling.

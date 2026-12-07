@@ -12,6 +12,7 @@ export class Canvas2DBackend implements SurfaceBackend {
     const rgba = ([r, g, b, a]: Color) => `rgba(${Math.round(r * 255)}, ${Math.round(g * 255)}, ${Math.round(b * 255)}, ${a})`;
     c.save();
     c.setTransform(1, 0, 0, 1, 0, 0);
+    c.lineCap = 'butt';
     c.clearRect(0, 0, width, height);
     c.fillStyle = rgba(background);
     c.fillRect(0, 0, width, height);

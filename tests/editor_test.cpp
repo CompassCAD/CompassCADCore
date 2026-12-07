@@ -20,6 +20,15 @@ int main() {
     CCADCore::editor::Input input(editor);
     editor.resize(800, 600);
 
+    editor.set_camera({{}, 2});
+    const auto origin = editor.world_to_screen({0, 0});
+    input.pointer(CCADCore::editor::PointerPhase::Down, origin, CCADCore::editor::Button::Middle);
+    input.pointer(CCADCore::editor::PointerPhase::Up, {origin.x + 30, origin.y - 18},
+                  CCADCore::editor::Button::Middle);
+    const auto shifted = editor.world_to_screen({0, 0});
+    assert(std::abs(shifted.x - origin.x - 30) < 1e-9);
+    assert(std::abs(shifted.y - origin.y + 18) < 1e-9);
+    editor.set_camera({{}, 1});
     assert(input.key("l"));
     assert(editor.tool() == CCADCore::editor::Tool::Line);
     assert(input.key("g"));

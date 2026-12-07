@@ -36,7 +36,7 @@ EMSCRIPTEN_KEEPALIVE void web_open_document(Instance *p, const double *values, i
     p->engine.open_document(lines);
 }
 EMSCRIPTEN_KEEPALIVE double web_line_coordinate(Instance *p, int index, int component) {
-    const auto &l = p->engine.lines().at(index);
+    const auto l = p->engine.lines().at(index);
     switch (component) {
     case 0:
         return l.start.x;
@@ -142,6 +142,12 @@ EMSCRIPTEN_KEEPALIVE int web_editor_frame_size(WebEditor *e) { return static_cas
 EMSCRIPTEN_KEEPALIVE int web_editor_input_pointer(WebEditor *e, int phase, double x, double y, int button) { return e->input.pointer(static_cast<CCADCore::editor::PointerPhase>(phase), {x,y}, static_cast<CCADCore::editor::Button>(button)); }
 EMSCRIPTEN_KEEPALIVE int web_editor_input_key(WebEditor *e, const char *key, int length, int command, int shift) { return e->input.key(std::string_view(key,length), command, shift); }
 EMSCRIPTEN_KEEPALIVE void web_editor_input_scroll(WebEditor *e, double x, double y, double delta) { e->input.scroll({x,y},delta); }
+EMSCRIPTEN_KEEPALIVE void web_editor_text(WebEditor *e, const char *data, int size) {
+    e->editor.set_text(std::string(data, size));
+}
+EMSCRIPTEN_KEEPALIVE void web_editor_layer_name(WebEditor *e, int index) {
+    e->transfer = e->editor.layers().at(index).name;
+}
 EMSCRIPTEN_KEEPALIVE int web_editor_get_tool(WebEditor *e) { return static_cast<int>(e->editor.tool()); }
 EMSCRIPTEN_KEEPALIVE int web_editor_get_active_layer(WebEditor *e) { return static_cast<int>(e->editor.active_layer()); }
 EMSCRIPTEN_KEEPALIVE int web_editor_get_snap(WebEditor *e) { return e->editor.snap(); }
@@ -179,11 +185,15 @@ EMSCRIPTEN_KEEPALIVE int web_editor_set_layer(WebEditor *e, int index, int visib
 EMSCRIPTEN_KEEPALIVE double web_editor_zoom(WebEditor *e) { return e->editor.camera().zoom; }
 EMSCRIPTEN_KEEPALIVE double web_editor_world_coord(WebEditor *e, double x, double y, int axis) { auto point=e->editor.screen_to_world({x,y}); return axis ? point.y : point.x; }
 EMSCRIPTEN_KEEPALIVE int web_editor_load(WebEditor *e, const char *data, int size) {
-    try { std::istringstream input(std::string(data, size)); CCADCore::load_drawing(e->editor,input); e->transfer.clear(); return 1; }
+    try { std::istringstream input(std::string(data, size));
+      CCADCore::editor::load_drawing(e->editor, input);
+      e->transfer.clear(); return 1; }
     catch(const std::exception& error) { e->transfer=error.what(); return 0; }
 }
 EMSCRIPTEN_KEEPALIVE int web_editor_save(WebEditor *e) {
-    try { std::ostringstream output; CCADCore::save_drawing(e->editor,output); e->transfer=output.str(); return 1; }
+    try { std::ostringstream output;
+      CCADCore::editor::save_drawing(e->editor, output);
+      e->transfer = output.str(); return 1; }
     catch(const std::exception& error) { e->transfer=error.what(); return 0; }
 }
 EMSCRIPTEN_KEEPALIVE const char *web_editor_transfer(WebEditor *e) { return e->transfer.data(); }

@@ -73,7 +73,7 @@ The renderer copies the callback table. Keep the host state valid until renderer
 | Canvas2D | Pass `canvas.getContext('2d')` and `'2d'` to the browser hook. |
 | WebGL 2 | Pass `canvas.getContext('webgl2')` and `'gl2'` to the browser hook. |
 
-Reattach a native renderer to a different backend to keep the same document. The web glue adapts the C++ backend's frame commands to either browser context. Switching browser context types requires a fresh canvas. A custom C++ backend implements `begin_frame`, `draw_line` and `end_frame`. Points use framebuffer pixels from the top left, width uses pixels and RGBA components range from 0 to 1.
+Reattach a native renderer to a different backend to keep the same document. The web glue adapts the C++ backend's frame commands to either browser context. Switching browser context types requires a fresh canvas. A custom C++ backend implements `begin_frame`, `draw_line` and `end_frame`. Points use framebuffer pixels from the top left, width uses pixels and RGBA components range from 0 to 1. Draw each line command with flat ends and center its width on the given segment. The engine supplies the coverage for rounded strokes.
 
 ## Draw stroke text
 
@@ -90,3 +90,9 @@ renderer.engine().unsubscribe(id);
 ```
 
 Include `CCADCore/derakuma.hpp`. Use `DerakumaFont::parse` with UTF-8 font content for in-memory assets. The origin is the first line's baseline. Scale is pixels per font unit. The port implements the FontoBene subset used for stroke rendering, including glyph references, advances and arcs. The installed example font is at `share/CompassCADCore/fonts/newstroke.bene`.
+
+### Cursor guides and drawing strokes
+
+The drawing surface displays horizontal and vertical guides across the viewport after the first pointer event. They intersect at the drawing cursor and follow the grid when snapping is enabled. Call `engine.set_show_rules(false)` to hide the guides. The world-origin axes are controlled separately by `set_show_origin`.
+
+Lines and arcs have round caps. Polygon edges and stroke text have round joins. Component stroke thickness is centered on the drawing path, with half the width on each side. Rectangles and selection outlines have subtly rounded screen-space corners. Dimension labels sit in a gap in the line when there is room and above the line on shorter dimensions.

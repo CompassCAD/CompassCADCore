@@ -36,8 +36,8 @@ void save_drawing(const Editor &editor, std::ostream &output) {
 }
 
 void load_drawing(Editor &editor, std::istream &input) {
-    Engine &eng = const_cast<Engine &>(editor.engine());
-    CCADCore::load_drawing(eng, input);
+    CCADCore::load_drawing(editor.engine(), input);
+    editor.set_tool(Tool::Select);
 }
 
 } // namespace editor

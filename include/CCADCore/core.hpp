@@ -345,7 +345,7 @@ class Engine {
     bool show_grid_ = true;
     bool show_origin_ = false;
     bool show_rules_ = true;
-    bool grid_pointer_ = false;
+    bool grid_pointer_ = true;
     bool snap_ = true;
     double grid_spacing_ = 10.0;
     double snap_tolerance_ = 10.0;

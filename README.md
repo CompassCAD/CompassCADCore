@@ -36,3 +36,11 @@ Add `-DBUILD_SHARED_LIBS=ON` at configure time to produce shared libraries.
 - [Extension points](docs/extensions.md) covers input, the main loop, document events, and drawing overlays.
 - [WebAssembly integration](web/README.md) covers building the runtime and [framework integration recipes](web/INTEGRATION.md).
 
+
+## Try the component editor
+
+The [HTML drawing workspace](tests/html/index.html) runs the C++ editor through [its TypeScript adapter](web/editor.ts). Choose Rectangle and click two opposite corners, or choose Circle and click its center and rim. For a polygon, click at least three vertices and press Enter. Measure annotates the distance between two points. Label places the text entered in the toolbar.
+
+Use the layer panel to choose where new geometry goes, hide a layer, or lock its contents. Scroll to zoom around the pointer and middle-drag to pan. Open and Save exchange the same JSON-based `.ccad` drawings as the GTK and Qt demos. The green readout shows the live component count, zoom, snap state and world coordinates.
+
+The implementation starts in [component geometry](include/CCADCore/component.hpp), [drawing and layer logic](include/CCADCore/logic.hpp), [the engine](include/CCADCore/core.hpp), and [portable input](include/CCADCore/input.hpp).

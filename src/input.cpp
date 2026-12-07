@@ -17,8 +17,8 @@ bool Input::pointer(PointerPhase phase, Point screen, Button button) {
     if (panning_) {
         if (phase == PointerPhase::Move || (phase == PointerPhase::Up && button == Button::Middle)) {
             auto camera = editor_.camera();
-            camera.pan.x += screen.x - previous_.x;
-            camera.pan.y += screen.y - previous_.y;
+            camera.pan.x += (screen.x - previous_.x) / camera.zoom;
+            camera.pan.y += (screen.y - previous_.y) / camera.zoom;
             editor_.set_camera(camera);
             previous_ = screen;
             if (phase == PointerPhase::Up) panning_ = false;
@@ -69,7 +69,7 @@ bool Input::key(std::string_view name, bool command, bool shift) {
             case 'd': editor_.set_tool(Tool::Dimension); break;
             case 't': editor_.set_tool(Tool::Text); break;
             case 'h': editor_.set_tool(Tool::Pan); break;
-            case 'g': editor_.set_snap(!editor_.snap()); break;
+            case 'g': editor_.set_snap(!editor_.snap(), editor_.snap_spacing()); break;
             default: return false;
         }
     }
