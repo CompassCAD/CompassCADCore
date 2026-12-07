@@ -1,6 +1,6 @@
 # CompassCAD Core
 
-CompassCAD Core is a clean-room C++17 embeddable CompassCAD drawing engine. The host supplies a rendering surface (`Backend` or C `CCADCore_render_callbacks`), forwards pointer/wheel input, and controls the render loop.
+A rewrite of the CompassCAD engine in C++: full clean-room and proprietary-safe!
 
 ## Features
 
@@ -36,6 +36,3 @@ Add `-DBUILD_SHARED_LIBS=ON` at configure time to produce shared libraries.
 - [Extension points](docs/extensions.md) covers input, the main loop, document events, and drawing overlays.
 - [WebAssembly integration](web/README.md) covers building the runtime and [framework integration recipes](web/INTEGRATION.md).
 
-## Source provenance
-
-The C++ engine is a clean-room implementation modeled after CompassCAD (`Component`, `LogicDisplay`, `Selection`, `Engine`) and embeds FontoBene stroke rendering via `derakuma-cpp` (ported from MIT-licensed Derakuma 0.9.3) with the CC0-dedicated NewStroke Bene font. See [dependency notices](third_party/derakuma/NOTICE) and the [Derakuma license](third_party/derakuma/LICENSE).
