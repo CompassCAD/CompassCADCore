@@ -1,0 +1,6 @@
+derakuma-cpp is a C++ port of the FontoBene parser and geometry behavior of
+Derakuma 0.9.3, Copyright 2026 zeankun, distributed under the MIT license in
+this directory. Source: https://github.com/zeankundev/Derakuma
+
+assets/fonts/newstroke.bene is NewStroke Bene, attributed in its header to
+NewStroke Developers and FontoBene Developers and dedicated under CC0-1.0.

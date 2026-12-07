@@ -1,0 +1,21 @@
+import { GraphicsRenderer, HookRendererToSurface, InitializeInstance } from '../../web/dist/index.js';
+
+const canvas = document.querySelector('#surface');
+const renderer = new GraphicsRenderer(800, 600);
+const requested = new URLSearchParams(location.search).get('backend');
+const gl = requested === '2d' ? null : canvas.getContext('webgl2');
+const kind = gl ? 'gl2' : '2d';
+HookRendererToSurface(renderer, gl ?? canvas.getContext('2d'), kind);
+document.querySelector('#backend').textContent = `Using ${kind}${requested !== '2d' && !gl ? ' (WebGL 2 unavailable)' : ''}`;
+InitializeInstance(renderer);
+renderer.newDocument();
+renderer.setTool('line');
+const position = e => { const r = canvas.getBoundingClientRect(); return [(e.clientX-r.left)*canvas.width/r.width, (e.clientY-r.top)*canvas.height/r.height]; };
+canvas.addEventListener('pointerdown', e => { canvas.setPointerCapture(e.pointerId); renderer.pointerDown(...position(e)); });
+canvas.addEventListener('pointermove', e => renderer.pointerMove(...position(e)));
+canvas.addEventListener('pointerup', e => renderer.pointerUp(...position(e)));
+canvas.addEventListener('pointercancel', () => renderer.cancel());
+document.querySelector('#new').onclick = () => renderer.newDocument();
+document.querySelector('#line').onclick = () => renderer.setTool('line');
+document.querySelector('#select').onclick = () => renderer.setTool('select');
+document.querySelector('#cancel').onclick = () => renderer.cancel();
