@@ -270,9 +270,9 @@ void rounded_outline(Backend &backend, const Point (&corners)[4], double roundin
 }
 
 void selection_grip(Backend &backend, Point c, Color outline, int width, int height) {
-    constexpr double r = 4;
+    constexpr double r = 8;
     const Point corners[4] = {{c.x-r,c.y-r},{c.x+r,c.y-r},{c.x+r,c.y+r},{c.x-r,c.y+r}};
-    backend.draw_line({c.x-r+0.5,c.y}, {c.x+r-0.5,c.y}, {1,1,1,1}, 7);
+    backend.draw_line({c.x - r + 0.5, c.y}, {c.x + r - 0.5, c.y}, {1,1,1,1}, 7);
     rounded_outline(backend, corners, 1.25, outline, 1.5f, width, height);
 }
 
@@ -753,7 +753,7 @@ void Engine::wheel(double x, double y, double delta) {
     if (!valid_point({x, y}) || !std::isfinite(delta))
         return;
     const double clamped = std::clamp(delta, -100.0, 100.0);
-    const double factor = std::exp(-clamped * 0.0015);
+    const double factor = std::exp(clamped * 0.0015);
     set_zoom(factor, {x, y});
 }
 
@@ -2416,8 +2416,8 @@ void Engine::draw_rules(Backend &backend) const {
         return;
     const Point s = world_to_screen(snap_point(screen_to_world(last_screen_)));
     const Color c{0.8f, 0.8f, 0.8f, 0.25f};
-    backend.draw_line({s.x, 0.0}, {s.x, static_cast<double>(height_)}, c, 1.0f);
-    backend.draw_line({0.0, s.y}, {static_cast<double>(width_), s.y}, c, 1.0f);
+    backend.draw_line({s.x, 0.0}, {s.x, static_cast<double>(height_)}, c, 2.0f);
+    backend.draw_line({0.0, s.y}, {static_cast<double>(width_), s.y}, c, 2.0f);
 }
 
 void Engine::draw_point_geom(Backend &backend, Point p, Color color, double, double opacity,
@@ -2768,13 +2768,13 @@ void Engine::draw_selection_tools(Backend &backend) const {
             const Point origin = rotation_origin(c);
             const Point a = rotate_point({c.x1, c.y1}, origin, c.rotation);
             const Point b = rotate_point({c.x2, c.y2}, origin, c.rotation);
-            backend.draw_line(world_to_screen(a), world_to_screen(b), selected_color_, 2.0f);
+            backend.draw_line(world_to_screen(a), world_to_screen(b), selected_color_, 3.0f);
         }
         for (const auto &h : get_handles(c)) {
             const Point sc = world_to_screen({h.x, h.y});
             if (h.id == "rotate") {
-                backend.draw_line({sc.x - 7.0, sc.y}, {sc.x + 7.0, sc.y}, selected_color_, 1.5f);
-                backend.draw_line({sc.x, sc.y - 7.0}, {sc.x, sc.y + 7.0}, selected_color_, 1.5f);
+                backend.draw_line({sc.x - 7.0, sc.y}, {sc.x + 7.0, sc.y}, selected_color_, 2.5f);
+                backend.draw_line({sc.x, sc.y - 7.0}, {sc.x, sc.y + 7.0}, selected_color_, 2.5f);
             } else {
                 selection_grip(backend, sc, selected_color_, width_, height_);
             }

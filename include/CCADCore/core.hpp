@@ -168,6 +168,7 @@ class Engine {
     void pointer_up(double x, double y, bool shift = false);
     void middle_down(double x, double y);
     void middle_up(double x, double y);
+    // Positive delta zooms in; coordinates are viewport pixels.
     void wheel(double x, double y, double delta);
     void set_zoom(double factor, Point screen_anchor);
     void cancel();

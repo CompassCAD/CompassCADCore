@@ -263,6 +263,12 @@ int main() {
         assert(approx(world_before.x, world_after.x) && approx(world_before.y, world_after.y));
         assert(approx(e.camera().zoom, 2.0));
 
+        const double zoom_before_wheel = e.camera().zoom;
+        e.wheel(screen_anchor.x, screen_anchor.y, 120.0);
+        assert(e.camera().zoom > zoom_before_wheel);
+        e.wheel(screen_anchor.x, screen_anchor.y, -120.0);
+        assert(approx(e.camera().zoom, zoom_before_wheel));
+
         const auto cam_before_pan = e.camera();
         e.set_mode(CCADCore::Mode::Navigate);
         e.pointer_down(100, 100);
